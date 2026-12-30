@@ -1,0 +1,1574 @@
+openapi: 3.0.3
+info:
+  title: API Atlet
+  version: 1.0.0
+  description: |-
+    REST API manajemen atlet dan jadwal latihan (Proyek Akhir Teknologi Web Service).
+
+
+    ### Alur singkat
+    1. `POST /auth/register` (opsional) lalu `POST /auth/login` untuk mendapatkan token JWT.
+    2. Klik **Authorize** di kanan atas, tempel token (tanpa kata `Bearer`).
+    3. Coba endpoint sesuai role.
+
+    ### Matriks akses
+    | Endpoint | admin | pelatih | atlet |
+    |---|---|---|---|
+    | `POST /auth/register`, `POST /auth/login` | publik | publik | publik |
+    | `GET /auth/me` | ya | ya | ya |
+    | `GET /users`, `PATCH /users/{id}/role` | ya | 403 | 403 |
+    | `GET /atlet`, `GET /atlet/{id}`, `GET /atlet/{id}/klub` | ya | ya | ya |
+    | `POST /atlet`, `PUT /atlet/{id}` | ya | ya | 403 |
+    | `DELETE /atlet/{id}` | ya | 403 | 403 |
+    | `GET /jadwal-latihan`, `GET /jadwal-latihan/{id}`, `GET .../cuaca` | semua | hanya yang dibuatnya | hanya miliknya |
+    | `POST /jadwal-latihan` | ya | ya | 403 |
+    | `PUT`/`DELETE /jadwal-latihan/{id}` | semua | hanya miliknya | 403 |
+    | `PATCH /jadwal-latihan/{id}` | semua | hanya miliknya | miliknya, hanya `status` & `catatan` |
+    | `GET /logs` | ya | 403 | 403 |
+
+    ### Sumber data pihak ketiga
+    Cuaca: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Data klub: [TheSportsDB](https://www.thesportsdb.com/). Keduanya dipanggil dari server dengan timeout 5 detik; bila gagal server memakai data cache atau membalas 503.
+  contact:
+    name: API Atlet
+servers:
+- url: ../server
+  description: 'Server API (relatif terhadap folder docs/; Laragon: http://localhost/proyek-akhir-23670116/server, Docker: http://localhost:8080/server)'
+tags:
+- name: Auth
+  description: Pendaftaran, login, dan profil
+- name: Pengguna
+  description: Manajemen pengguna (admin)
+- name: Atlet
+  description: Resource utama (objek UTS)
+- name: Jadwal Latihan
+  description: Resource kedua, berelasi ke atlet dan pengguna
+- name: Log
+  description: Catatan aktivitas (admin)
+paths:
+  /auth/register:
+    post:
+      tags:
+      - Auth
+      summary: Daftar akun baru
+      description: Akun baru otomatis berperan **atlet** (role terendah). Password disimpan dengan `password_hash()`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Akun dibuat (tanpa password)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/User'
+              example:
+                sukses: true
+                pesan: Pendaftaran berhasil
+                data:
+                  id: 5
+                  nama: Siti Aminah
+                  username: sitiaminah
+                  email: siti@contoh.com
+                  role: atlet
+        '400':
+          $ref: '#/components/responses/400'
+        '409':
+          $ref: '#/components/responses/409'
+        '422':
+          $ref: '#/components/responses/422'
+        '405':
+          $ref: '#/components/responses/405'
+  /auth/login:
+    post:
+      tags:
+      - Auth
+      summary: Login dan dapatkan token JWT
+      description: 'Pesan gagal login seragam (username/password salah). Rate limit: 5 gagal per 5 menit per IP -> 429.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                sukses: true
+                pesan: Login berhasil
+                token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOjEsInVzZXJuYW1lIjoiYWRtaW4ifQ.xxxx
+                expires_in: 3600
+                user:
+                  id: 1
+                  nama: Administrator Sistem
+                  username: admin
+                  role: admin
+        '401':
+          description: Username atau password salah
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                sukses: false
+                pesan: Username atau password salah
+        '400':
+          $ref: '#/components/responses/400'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '405':
+          $ref: '#/components/responses/405'
+  /auth/me:
+    get:
+      tags:
+      - Auth
+      summary: Profil pengguna yang sedang login
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Profil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/User'
+              example:
+                sukses: true
+                pesan: OK
+                data:
+                  id: 1
+                  nama: Administrator Sistem
+                  username: admin
+                  email: admin@atlet.test
+                  role: admin
+                  created_at: '2026-12-20 10:00:00'
+                  exp: 1766200000
+        '401':
+          $ref: '#/components/responses/401'
+  /users:
+    get:
+      tags:
+      - Pengguna
+      summary: Daftar pengguna (admin)
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Q'
+      - name: role
+        in: query
+        description: Filter role
+        schema:
+          $ref: '#/components/schemas/Role'
+      - name: sort
+        in: query
+        description: 'Urutan hasil. Awali dengan `-` untuk menurun. Pilihan: id, nama, username, email, role, created_at. Bawaan: `id`.'
+        schema:
+          type: string
+          example: id
+      responses:
+        '200':
+          description: Daftar pengguna
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+  /users/{id}/role:
+    patch:
+      tags:
+      - Pengguna
+      summary: Ubah role pengguna (admin)
+      description: Admin tidak boleh mengubah role akunnya sendiri (422). Perubahan berlaku langsung pada request berikutnya.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: ID pengguna
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleRequest'
+            example:
+              role: pelatih
+      responses:
+        '200':
+          description: Role diubah
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                sukses: true
+                pesan: Role berhasil diubah
+                data:
+                  id: 5
+                  username: sitiaminah
+                  role: pelatih
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+  /atlet:
+    get:
+      tags:
+      - Atlet
+      summary: Daftar atlet
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Q'
+      - name: cabang
+        in: query
+        description: Filter tepat cabang olahraga
+        schema:
+          type: string
+      - name: sort
+        in: query
+        description: 'Urutan hasil. Awali dengan `-` untuk menurun. Pilihan: id, kode_atlet, nama, cabang_olahraga, tim, tinggi_cm, berat_kg,
+          created_at. Bawaan: `-id`.'
+        schema:
+          type: string
+          example: -id
+      responses:
+        '200':
+          description: Daftar atlet
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Atlet'
+              example:
+                sukses: true
+                pesan: OK
+                meta:
+                  page: 1
+                  limit: 10
+                  total: 8
+                  total_pages: 1
+                data:
+                - id: 1
+                  kode_atlet: ATL-001
+                  nama: Rizki Ramadhan
+                  cabang_olahraga: Sepak Bola
+                  tim: PSIS Semarang
+                  tinggi_cm: 175
+                  berat_kg: 68.0
+                  user_id: 3
+                  akun: atlet01
+                  created_at: '2026-12-20 10:00:00'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+    post:
+      tags:
+      - Atlet
+      summary: Tambah atlet (admin, pelatih)
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AtletInput'
+      responses:
+        '201':
+          description: Atlet dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Atlet'
+              example:
+                sukses: true
+                pesan: Atlet berhasil ditambahkan
+                data:
+                  id: 1
+                  kode_atlet: ATL-001
+                  nama: Rizki Ramadhan
+                  cabang_olahraga: Sepak Bola
+                  tim: PSIS Semarang
+                  tinggi_cm: 175
+                  berat_kg: 68.0
+                  user_id: 3
+                  akun: atlet01
+                  created_at: '2026-12-20 10:00:00'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '409':
+          $ref: '#/components/responses/409'
+        '422':
+          $ref: '#/components/responses/422'
+  /atlet/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: ID atlet
+      schema:
+        type: integer
+        minimum: 1
+    get:
+      tags:
+      - Atlet
+      summary: Detail atlet
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Atlet'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+    put:
+      tags:
+      - Atlet
+      summary: Ubah atlet (admin, pelatih)
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AtletInput'
+      responses:
+        '200':
+          description: Atlet diubah
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Atlet'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '422':
+          $ref: '#/components/responses/422'
+    delete:
+      tags:
+      - Atlet
+      summary: Hapus atlet (admin)
+      description: Jadwal latihan milik atlet ikut terhapus (ON DELETE CASCADE).
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Terhapus
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                sukses: true
+                pesan: Atlet berhasil dihapus
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+  /atlet/{id}/klub:
+    get:
+      tags:
+      - Atlet
+      summary: Info klub atlet dari TheSportsDB (API pihak ketiga)
+      description: 'Server memanggil TheSportsDB via cURL (timeout 5 detik) berdasarkan nama tim atlet. Hasil disaring dan dicache 24 jam. Jika
+        layanan gagal: data cache lama (`basi: true`) atau **503**.'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: ID atlet
+        schema:
+          type: integer
+          minimum: 1
+      - name: tim
+        in: query
+        description: 'Opsional: cari nama tim lain (maks. 50 karakter)'
+        schema:
+          type: string
+          maxLength: 50
+          example: Arsenal
+      responses:
+        '200':
+          description: Info klub
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KlubResponse'
+              example:
+                sukses: true
+                pesan: Data terbaru dari TheSportsDB
+                dari_cache: false
+                basi: false
+                diambil_pada: '2026-12-20T10:00:00+07:00'
+                sumber:
+                  nama: TheSportsDB
+                  url: https://www.thesportsdb.com/
+                data:
+                  atlet:
+                    id: 8
+                    nama: Kevin Saputra
+                    tim_dicari: Arsenal
+                  klub:
+                    ditemukan: true
+                    nama: Arsenal
+                    olahraga: Soccer
+                    liga: English Premier League
+                    negara: England
+                    tahun_berdiri: 1892
+                    stadion: Emirates Stadium
+                    lencana: https://r2.thesportsdb.com/images/media/team/badge/example.png
+                    situs: www.arsenal.com
+                    deskripsi: …
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+        '503':
+          $ref: '#/components/responses/503'
+  /jadwal-latihan:
+    get:
+      tags:
+      - Jadwal Latihan
+      summary: Daftar jadwal latihan (sesuai kepemilikan)
+      description: 'admin: semua; pelatih: yang dibuatnya; atlet: milik atlet yang terhubung ke akunnya.'
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Q'
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - terjadwal
+          - selesai
+          - batal
+      - name: tanggal
+        in: query
+        schema:
+          type: string
+          format: date
+      - name: atlet_id
+        in: query
+        schema:
+          type: integer
+      - name: sort
+        in: query
+        description: 'Urutan hasil. Awali dengan `-` untuk menurun. Pilihan: id, tanggal, judul, lokasi, status, nama_atlet, created_at. Bawaan:
+          `-tanggal`.'
+        schema:
+          type: string
+          example: -tanggal
+      responses:
+        '200':
+          description: Daftar jadwal
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Jadwal'
+              example:
+                sukses: true
+                pesan: OK
+                meta:
+                  page: 1
+                  limit: 10
+                  total: 8
+                  total_pages: 1
+                data:
+                - id: 1
+                  atlet_id: 1
+                  nama_atlet: Rizki Ramadhan
+                  judul: Latihan Fisik Pagi
+                  tanggal: '2026-12-21'
+                  jam_mulai: 06:00
+                  jam_selesai: 08:00
+                  lokasi: Stadion Jatidiri Semarang
+                  latitude: -7.0049
+                  longitude: 110.4384
+                  catatan: Fokus daya tahan
+                  status: terjadwal
+                  created_by: 2
+                  dibuat_oleh: pelatih
+                  created_at: '2026-12-20 10:00:00'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+    post:
+      tags:
+      - Jadwal Latihan
+      summary: Tambah jadwal (admin, pelatih)
+      description: 409 bila jadwal beririsan dengan jadwal lain atlet yang sama pada tanggal yang sama.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JadwalInput'
+      responses:
+        '201':
+          description: Jadwal dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Jadwal'
+              example:
+                sukses: true
+                pesan: Jadwal latihan berhasil ditambahkan
+                data:
+                  id: 1
+                  atlet_id: 1
+                  nama_atlet: Rizki Ramadhan
+                  judul: Latihan Fisik Pagi
+                  tanggal: '2026-12-21'
+                  jam_mulai: 06:00
+                  jam_selesai: 08:00
+                  lokasi: Stadion Jatidiri Semarang
+                  latitude: -7.0049
+                  longitude: 110.4384
+                  catatan: Fokus daya tahan
+                  status: terjadwal
+                  created_by: 2
+                  dibuat_oleh: pelatih
+                  created_at: '2026-12-20 10:00:00'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '409':
+          $ref: '#/components/responses/409'
+        '422':
+          $ref: '#/components/responses/422'
+  /jadwal-latihan/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: ID jadwal
+      schema:
+        type: integer
+        minimum: 1
+    get:
+      tags:
+      - Jadwal Latihan
+      summary: Detail jadwal (hanya pemilik / admin)
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Jadwal'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+    put:
+      tags:
+      - Jadwal Latihan
+      summary: Ubah seluruh jadwal (admin, pelatih pemilik)
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JadwalInput'
+      responses:
+        '200':
+          description: Diubah
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Jadwal'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '422':
+          $ref: '#/components/responses/422'
+    patch:
+      tags:
+      - Jadwal Latihan
+      summary: Ubah sebagian jadwal
+      description: Atlet pemilik hanya boleh mengubah `status` dan `catatan`; field lain -> 403.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JadwalPatch'
+      responses:
+        '200':
+          description: Diperbarui
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Jadwal'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '422':
+          $ref: '#/components/responses/422'
+    delete:
+      tags:
+      - Jadwal Latihan
+      summary: Hapus jadwal (admin, pelatih pemilik)
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Terhapus
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                sukses: true
+                pesan: Jadwal latihan berhasil dihapus
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+  /jadwal-latihan/{id}/cuaca:
+    get:
+      tags:
+      - Jadwal Latihan
+      summary: Prakiraan cuaca lokasi jadwal dari Open-Meteo (API pihak ketiga)
+      description: 'Server memanggil Open-Meteo via cURL (timeout 5 detik) memakai koordinat jadwal, mengolah hasilnya menjadi prakiraan harian
+        berbahasa Indonesia + saran latihan. Cache 30 menit. Jika layanan gagal: data cache lama (`basi: true`) atau **503** yang rapi.'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: ID jadwal
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Prakiraan cuaca
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuacaResponse'
+              example:
+                sukses: true
+                pesan: Data terbaru dari Open-Meteo
+                dari_cache: false
+                basi: false
+                diambil_pada: '2026-12-20T10:00:00+07:00'
+                sumber:
+                  nama: Open-Meteo
+                  url: https://open-meteo.com/
+                  lisensi: CC BY 4.0 - Weather data by Open-Meteo.com
+                data:
+                  jadwal:
+                    id: 1
+                    judul: Latihan Fisik Pagi
+                    tanggal: '2026-12-21'
+                    lokasi: Stadion Jatidiri Semarang
+                    latitude: -7.0049
+                    longitude: 110.4384
+                  prakiraan_jadwal:
+                    tanggal: '2026-12-21'
+                    kondisi: Hujan ringan
+                    suhu_min_c: 24.1
+                    suhu_maks_c: 31.2
+                    peluang_hujan_persen: 65
+                    angin_maks_kmh: 14.3
+                  saran: 'Ada kemungkinan hujan ringan: bawa jas hujan dan pantau cuaca sebelum berangkat.'
+                  keterangan: null
+                  prakiraan_7_hari:
+                  - tanggal: '2026-12-21'
+                    kondisi: Hujan ringan
+                    suhu_min_c: 24.1
+                    suhu_maks_c: 31.2
+                    peluang_hujan_persen: 65
+                    angin_maks_kmh: 14.3
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '503':
+          $ref: '#/components/responses/503'
+  /logs:
+    get:
+      tags:
+      - Log
+      summary: Log aktivitas API (admin)
+      description: Mencatat setiap request (waktu, method, path, status, IP, username, durasi) dan setiap panggilan ke API pihak ketiga (`jenis=pihak_ketiga`).
+        Password dan token tidak dicatat.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 20
+      - name: status
+        in: query
+        description: Kode HTTP 100-599
+        schema:
+          type: integer
+          example: 403
+      - name: username
+        in: query
+        description: Sebagian username
+        schema:
+          type: string
+      - name: jenis
+        in: query
+        schema:
+          type: string
+          enum:
+          - request
+          - pihak_ketiga
+      - name: method
+        in: query
+        schema:
+          type: string
+          example: POST
+      - name: sort
+        in: query
+        description: 'Urutan hasil. Awali dengan `-` untuk menurun. Pilihan: id, waktu, status, username, durasi_ms. Bawaan: `-id`.'
+        schema:
+          type: string
+          example: -id
+      responses:
+        '200':
+          description: Daftar log
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses:
+                    type: boolean
+                  pesan:
+                    type: string
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LogEntry'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token dari POST /auth/login (berlaku maksimal 1 jam)
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Nomor halaman (mulai 1)
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      description: Jumlah data per halaman (1-100; log 1-200)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+    Q:
+      name: q
+      in: query
+      description: Kata kunci pencarian (maks. 100 karakter)
+      schema:
+        type: string
+        maxLength: 100
+  responses:
+    '400':
+      description: Permintaan tidak valid (ID/parameter salah atau body bukan JSON)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            sukses: false
+            pesan: 'ID tidak valid: harus bilangan bulat positif'
+    '401':
+      description: Token tidak ada, rusak, atau kedaluwarsa
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            sukses: false
+            pesan: Token kedaluwarsa, silakan login lagi
+    '403':
+      description: Role tidak berhak atau data bukan milik pengguna
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            sukses: false
+            pesan: 'Akses ditolak: hanya admin yang boleh melakukan ini'
+    '404':
+      description: Data tidak ditemukan
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            sukses: false
+            pesan: Atlet dengan id 999 tidak ditemukan
+    '405':
+      description: Metode HTTP tidak didukung
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            sukses: false
+            pesan: 'Metode tidak didukung. Gunakan: GET, POST'
+    '409':
+      description: Konflik data (duplikat / jadwal bentrok)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            sukses: false
+            pesan: Kode atlet sudah dipakai atlet lain
+    '422':
+      description: Validasi input gagal
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            sukses: false
+            pesan: Validasi gagal
+            errors:
+              tinggi_cm: Harus bilangan bulat 100-250
+    '429':
+      description: Terlalu banyak percobaan login (5 gagal / 5 menit per IP)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            sukses: false
+            pesan: Terlalu banyak percobaan login. Coba lagi dalam 240 detik
+            retry_after: 240
+    '503':
+      description: Layanan pihak ketiga gagal dan belum ada data cadangan (cache)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            sukses: false
+            pesan: Layanan cuaca (Open-Meteo) sedang tidak dapat dihubungi dan belum ada data cadangan. Silakan coba lagi nanti.
+  schemas:
+    Error:
+      type: object
+      required:
+      - sukses
+      - pesan
+      properties:
+        sukses:
+          type: boolean
+          example: false
+        pesan:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+          description: Pesan per field (422/409)
+        retry_after:
+          type: integer
+          description: detik tunggu (429)
+    Meta:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        total_pages:
+          type: integer
+      example:
+        page: 1
+        limit: 10
+        total: 8
+        total_pages: 1
+    Role:
+      type: string
+      enum:
+      - admin
+      - pelatih
+      - atlet
+    RegisterRequest:
+      type: object
+      required:
+      - nama
+      - username
+      - email
+      - password
+      properties:
+        nama:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Siti Aminah
+        username:
+          type: string
+          pattern: ^[A-Za-z0-9]{4,30}$
+          description: 4-30 karakter, hanya huruf dan angka
+          example: sitiaminah
+        email:
+          type: string
+          format: email
+          maxLength: 100
+          example: siti@contoh.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          example: rahasia123
+      description: 'Field `role` (jika dikirim) diabaikan: akun baru selalu mendapat role terendah (atlet).'
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        nama:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        created_at:
+          type: string
+      example:
+        id: 5
+        nama: Siti Aminah
+        username: sitiaminah
+        email: siti@contoh.com
+        role: atlet
+        created_at: '2026-12-20 10:00:00'
+    LoginRequest:
+      type: object
+      required:
+      - username
+      - password
+      properties:
+        username:
+          type: string
+          example: admin
+        password:
+          type: string
+          format: password
+          example: Admin12345
+    LoginResponse:
+      type: object
+      properties:
+        sukses:
+          type: boolean
+        pesan:
+          type: string
+        token:
+          type: string
+          description: JWT berisi sub, username, role, iat, exp
+        expires_in:
+          type: integer
+          example: 3600
+        user:
+          type: object
+          properties:
+            id:
+              type: integer
+            nama:
+              type: string
+            username:
+              type: string
+            role:
+              $ref: '#/components/schemas/Role'
+    RoleRequest:
+      type: object
+      required:
+      - role
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+    AtletInput:
+      type: object
+      required:
+      - kode_atlet
+      - nama
+      - cabang_olahraga
+      - tim
+      - tinggi_cm
+      - berat_kg
+      properties:
+        kode_atlet:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: ^[A-Za-z0-9-]+$
+          description: Nomor dada, unik (disimpan huruf besar)
+          example: ATL-009
+        nama:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Putri Wulandari
+        cabang_olahraga:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Renang
+        tim:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Klub Tirta Jateng
+        tinggi_cm:
+          type: integer
+          minimum: 100
+          maximum: 250
+          example: 166
+        berat_kg:
+          type: number
+          minimum: 30
+          maximum: 200
+          example: 55.5
+        user_id:
+          type: integer
+          nullable: true
+          description: 'Opsional: ID akun role atlet yang terhubung (unik). Pada PUT, bila tidak dikirim nilai lama dipertahankan.'
+    Atlet:
+      type: object
+      properties:
+        id:
+          type: integer
+        kode_atlet:
+          type: string
+        nama:
+          type: string
+        cabang_olahraga:
+          type: string
+        tim:
+          type: string
+        tinggi_cm:
+          type: integer
+        berat_kg:
+          type: number
+        user_id:
+          type: integer
+          nullable: true
+        akun:
+          type: string
+          nullable: true
+          description: username akun terhubung
+        created_at:
+          type: string
+      example:
+        id: 1
+        kode_atlet: ATL-001
+        nama: Rizki Ramadhan
+        cabang_olahraga: Sepak Bola
+        tim: PSIS Semarang
+        tinggi_cm: 175
+        berat_kg: 68.0
+        user_id: 3
+        akun: atlet01
+        created_at: '2026-12-20 10:00:00'
+    JadwalInput:
+      type: object
+      required:
+      - atlet_id
+      - judul
+      - tanggal
+      - jam_mulai
+      - jam_selesai
+      - lokasi
+      - latitude
+      - longitude
+      properties:
+        atlet_id:
+          type: integer
+          minimum: 1
+          example: 1
+        judul:
+          type: string
+          minLength: 3
+          maxLength: 100
+          example: Latihan Fisik Pagi
+        tanggal:
+          type: string
+          format: date
+          example: '2026-12-21'
+        jam_mulai:
+          type: string
+          pattern: ^([01]\d|2[0-3]):[0-5]\d$
+          example: 06:00
+        jam_selesai:
+          type: string
+          pattern: ^([01]\d|2[0-3]):[0-5]\d$
+          description: Harus setelah jam_mulai
+          example: 08:00
+        lokasi:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Stadion Jatidiri Semarang
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+          example: -7.0049
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+          example: 110.4384
+        catatan:
+          type: string
+          nullable: true
+          maxLength: 255
+        status:
+          type: string
+          enum:
+          - terjadwal
+          - selesai
+          - batal
+          default: terjadwal
+    JadwalPatch:
+      type: object
+      minProperties: 1
+      description: Sebagian field JadwalInput. Role atlet hanya boleh `status` dan `catatan`.
+      properties:
+        status:
+          type: string
+          enum:
+          - terjadwal
+          - selesai
+          - batal
+        catatan:
+          type: string
+          nullable: true
+          maxLength: 255
+        judul:
+          type: string
+        tanggal:
+          type: string
+          format: date
+        jam_mulai:
+          type: string
+        jam_selesai:
+          type: string
+        lokasi:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        atlet_id:
+          type: integer
+      example:
+        status: selesai
+        catatan: Latihan berjalan lancar
+    Jadwal:
+      type: object
+      properties:
+        id:
+          type: integer
+        atlet_id:
+          type: integer
+        nama_atlet:
+          type: string
+        judul:
+          type: string
+        tanggal:
+          type: string
+          format: date
+        jam_mulai:
+          type: string
+        jam_selesai:
+          type: string
+        lokasi:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        catatan:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - terjadwal
+          - selesai
+          - batal
+        created_by:
+          type: integer
+        dibuat_oleh:
+          type: string
+        created_at:
+          type: string
+      example:
+        id: 1
+        atlet_id: 1
+        nama_atlet: Rizki Ramadhan
+        judul: Latihan Fisik Pagi
+        tanggal: '2026-12-21'
+        jam_mulai: 06:00
+        jam_selesai: 08:00
+        lokasi: Stadion Jatidiri Semarang
+        latitude: -7.0049
+        longitude: 110.4384
+        catatan: Fokus daya tahan
+        status: terjadwal
+        created_by: 2
+        dibuat_oleh: pelatih
+        created_at: '2026-12-20 10:00:00'
+    HariCuaca:
+      type: object
+      properties:
+        tanggal:
+          type: string
+          format: date
+        kondisi:
+          type: string
+        suhu_min_c:
+          type: number
+        suhu_maks_c:
+          type: number
+        peluang_hujan_persen:
+          type: integer
+        angin_maks_kmh:
+          type: number
+      example:
+        tanggal: '2026-12-21'
+        kondisi: Hujan ringan
+        suhu_min_c: 24.1
+        suhu_maks_c: 31.2
+        peluang_hujan_persen: 65
+        angin_maks_kmh: 14.3
+    Sumber:
+      type: object
+      properties:
+        nama:
+          type: string
+        url:
+          type: string
+        lisensi:
+          type: string
+    CuacaResponse:
+      type: object
+      properties:
+        sukses:
+          type: boolean
+        pesan:
+          type: string
+        dari_cache:
+          type: boolean
+        basi:
+          type: boolean
+          description: true bila layanan gagal dan data cache lama dipakai
+        diambil_pada:
+          type: string
+          format: date-time
+        sumber:
+          $ref: '#/components/schemas/Sumber'
+        data:
+          type: object
+          properties:
+            jadwal:
+              type: object
+            prakiraan_jadwal:
+              allOf:
+              - $ref: '#/components/schemas/HariCuaca'
+              nullable: true
+            saran:
+              type: string
+              nullable: true
+            keterangan:
+              type: string
+              nullable: true
+            prakiraan_7_hari:
+              type: array
+              items:
+                $ref: '#/components/schemas/HariCuaca'
+    KlubResponse:
+      type: object
+      properties:
+        sukses:
+          type: boolean
+        pesan:
+          type: string
+        dari_cache:
+          type: boolean
+        basi:
+          type: boolean
+        diambil_pada:
+          type: string
+          format: date-time
+        sumber:
+          $ref: '#/components/schemas/Sumber'
+        data:
+          type: object
+          properties:
+            atlet:
+              type: object
+            klub:
+              type: object
+              description: ditemukan=false bila tim tidak ada di TheSportsDB
+    LogEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        waktu:
+          type: string
+        jenis:
+          type: string
+          enum:
+          - request
+          - pihak_ketiga
+        method:
+          type: string
+        path:
+          type: string
+        status:
+          type: integer
+          description: Kode HTTP (0 jika koneksi ke API luar gagal)
+        ip:
+          type: string
+        username:
+          type: string
+          nullable: true
+        durasi_ms:
+          type: integer
+        pesan:
+          type: string
+      example:
+        id: 120
+        waktu: '2026-12-20 10:05:11'
+        jenis: request
+        method: GET
+        path: /atlet
+        status: 200
+        ip: 127.0.0.1
+        username: admin
+        durasi_ms: 12
+        pesan: OK

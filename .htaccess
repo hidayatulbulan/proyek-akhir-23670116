@@ -1,0 +1,5 @@
+Options -Indexes
+# Berkas rahasia/internal tidak boleh diunduh lewat browser
+<FilesMatch "(^\.env.*|\.sql|Dockerfile|docker-compose\.yml)$">
+  Require all denied
+</FilesMatch>

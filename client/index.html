@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data Atlet</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=5">
+</head>
+<body>
+
+<!-- ===== Halaman tamu: login / daftar ===== -->
+<section id="viewTamu" class="login" hidden>
+  <div class="hero">
+    <span class="bib">ATLET</span>
+    <h1>Data<br>Atlet</h1>
+    <p>Kelola atlet dan jadwal latihan dengan mudah.</p>
+    <p class="pemilik"><a href="../docs/" target="_blank" rel="noopener">Dokumentasi API</a></p>
+  </div>
+  <div id="panelTamu" class="login-panel"></div>
+</section>
+
+<!-- ===== Aplikasi: sidebar + konten ===== -->
+<div id="viewApp" class="shell" hidden>
+  <aside class="side">
+    <div class="brand">
+      <span class="bib small">23670116</span>
+      <div><strong>Data Atlet</strong><small>Bulan Hidayatul Hikmah</small></div>
+    </div>
+    <nav class="tabs" id="menu" aria-label="Menu utama"></nav>
+    <div class="me">
+      <span class="avatar me-av" id="meAv"></span>
+      <div><strong id="userName"></strong><span id="roleBadge" class="badge"></span></div>
+      <button id="btnKeluar" class="btn ghost" type="button" title="Keluar">Keluar</button>
+    </div>
+  </aside>
+  <main id="app" aria-live="polite"></main>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

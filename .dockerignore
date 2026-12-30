@@ -1,0 +1,4 @@
+.env
+.git
+server/cache/*.json
+node_modules

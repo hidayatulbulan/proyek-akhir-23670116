@@ -1,0 +1,34 @@
+# Jalankan: docker compose up -d --build
+# Aplikasi : http://localhost:8080/client/   API: http://localhost:8080/server   Swagger UI: http://localhost:8080/docs/
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_PASS:-rootpass}
+      MARIADB_DATABASE: api_atlet
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database:/docker-entrypoint-initdb.d:ro      # database.sql dimuat otomatis saat pertama kali jalan
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  app:
+    build: .
+    ports:
+      - "8080:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_NAME: api_atlet
+      DB_USER: root
+      DB_PASS: ${DB_PASS:-rootpass}
+      JWT_SECRET: ${JWT_SECRET:-ganti-rahasia-docker-minimal-16-karakter}
+      JWT_TTL: ${JWT_TTL:-3600}
+      THESPORTSDB_KEY: ${THESPORTSDB_KEY:-3}
+      SIMULASI_API_GAGAL: ${SIMULASI_API_GAGAL:-false}
+volumes:
+  db_data:

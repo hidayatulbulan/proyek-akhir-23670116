@@ -1,0 +1,16 @@
+Options -Indexes
+RewriteEngine On
+
+# Teruskan header Authorization ke PHP (Apache sering membuangnya)
+RewriteCond %{HTTP:Authorization} ^(.*)
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+
+# Semua URL yang bukan file/folder asli (mis. /atlet/3) diarahkan ke index.php
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [L]
+
+# Berkas internal tidak boleh dibuka lewat browser
+<FilesMatch "^(env|koneksi|jwt|fungsi|thirdparty)\.php$">
+  Require all denied
+</FilesMatch>
